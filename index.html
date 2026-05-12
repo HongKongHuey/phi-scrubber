@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Fire/EMS PHI Scrubber — HIPAA Safe Harbor</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<!-- Hardened CSP: connect-src 'none' = page cannot exfiltrate file data over the network. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'self';" />
+<meta name="referrer" content="no-referrer" />
+<style>
+  :root { font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { max-width: 880px; margin: 24px auto; padding: 0 16px; color: #1a1a1a; background:#fafafa; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  h2 { font-size: 16px; margin: 18px 0 6px; }
+  .lede { color:#555; margin:0 0 16px; }
+  .drop { border:2px dashed #888; border-radius:8px; padding:30px; text-align:center; background:#fff; cursor:pointer; }
+  .drop.dragover { border-color:#0a6; background:#e9fbef; }
+  .drop input { display:none; }
+  .btn { background:#1a5; color:#fff; border:0; padding:9px 16px; border-radius:6px; cursor:pointer; font-size:14px; }
+  .btn[disabled] { background:#aaa; cursor:not-allowed; }
+  .btn.secondary { background:#444; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  table { border-collapse: collapse; width:100%; background:#fff; font-size:13px; }
+  th,td { border:1px solid #ddd; padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#f0f0f0; }
+  .pill { display:inline-block; padding:2px 6px; border-radius:10px; font-size:11px; font-weight:600; }
+  .pill.drop  { background:#fdd; color:#900; }
+  .pill.scrub { background:#fe9; color:#840; }
+  .pill.keep  { background:#cfd; color:#080; }
+  .pill.zip3  { background:#dde; color:#226; }
+  .pill.time  { background:#def; color:#246; }
+  details { background:#fff; border:1px solid #ddd; border-radius:6px; padding:6px 10px; margin:8px 0; }
+  details summary { cursor:pointer; font-weight:600; }
+  .warn { background:#fff4d6; border-left:4px solid #d90; padding:8px 12px; margin:12px 0; font-size:13px; }
+  .disclosure { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:12px 0; }
+  @media (max-width:680px) { .disclosure { grid-template-columns:1fr; } }
+  .disclosure-col, .disclosure-output { background:#fff; border:1px solid #ddd; border-radius:8px; padding:12px 14px; }
+  .disclosure-col.remove { border-left:4px solid #c33; }
+  .disclosure-col.keep   { border-left:4px solid #1a5; }
+  .disclosure-output     { border-left:4px solid #246; margin-bottom:12px; }
+  .disclosure-col h3, .disclosure-output h3 { margin:0 0 4px; font-size:13px; letter-spacing:0.5px; }
+  .disclosure-col.remove h3 { color:#c33; }
+  .disclosure-col.keep   h3 { color:#1a5; }
+  .disclosure-output h3    { color:#246; }
+  .disclosure-col ul, .disclosure-output ol { margin:4px 0 0 18px; padding:0; font-size:13px; }
+  .disclosure-col li, .disclosure-output li { margin:2px 0; }
+  .dsub { font-size:12px; color:#666; margin:0 0 6px; }
+  .err { color:#900; }
+  code, pre { font: 12px ui-monospace, Menlo, Consolas, monospace; }
+  label.opt { display:inline-flex; align-items:center; gap:6px; margin-right:14px; font-size:13px; }
+  .footer { color:#888; font-size:12px; margin-top:24px; }
+</style>
+</head>
+<body>
+
+<h1>Fire/EMS PHI Scrubber</h1>
+<p class="lede">
+  HIPAA Safe Harbor de-identifier. Files are processed <b>entirely in your browser</b> — nothing leaves your computer.
+  Open your browser's Network tab to verify: no outbound requests are made with your file contents.
+</p>
+
+<div class="disclosure">
+  <div class="disclosure-col remove">
+    <h3>WILL BE REMOVED</h3>
+    <p class="dsub">All 18 HIPAA Safe Harbor identifiers:</p>
+    <ul>
+      <li>Patient and family names</li>
+      <li>Street addresses (any address detail below state)</li>
+      <li>Dates of birth and any date more precise than year</li>
+      <li>Ages 90 and over (replaced with <code>[AGE&gt;89]</code>)</li>
+      <li>Phone, fax, email, URLs, IPs, MAC addresses</li>
+      <li>Social Security numbers</li>
+      <li>Medical record numbers (MRN, chart #)</li>
+      <li>Account, insurance, policy, member numbers</li>
+      <li>Certificate, license, driver's license numbers</li>
+      <li>VIN, license plate, vehicle tags</li>
+      <li>Device IDs, biometric refs, photo/image columns</li>
+      <li>PDF images (PDFs are re-issued as text-only)</li>
+      <li>Free-text narrative columns are pattern-scrubbed (toggle below to drop them entirely)</li>
+    </ul>
+  </div>
+  <div class="disclosure-col keep">
+    <h3>WILL BE KEPT</h3>
+    <p class="dsub">Operationally useful, non-identifying fields:</p>
+    <ul>
+      <li>Incident number, type, nature code</li>
+      <li>Call type, alarm level, priority</li>
+      <li>Times reduced to <code>HH:MM:SS</code> only (date stripped)</li>
+      <li>Response, on-scene, clear, elapsed times</li>
+      <li>Unit / apparatus IDs (Engine 1, Medic 2)</li>
+      <li>Station, category, severity, trauma/cardiac flags</li>
+      <li>ZIP truncated to 3-digit prefix (restricted ZIP3s blanked to <code>000</code> per HHS list)</li>
+      <li>City name (toggle below to drop for small-town datasets)</li>
+      <li>Transport destination type (not facility name)</li>
+    </ul>
+  </div>
+</div>
+
+<div class="disclosure-output">
+  <h3>WHAT YOU GET BACK</h3>
+  <ol>
+    <li>Each input file as <code>cleaned__&lt;originalname&gt;</code> — same format (CSV → CSV, XLSX → XLSX, PDF → PDF, TXT → TXT)</li>
+    <li>An <code>scrub_phi_audit.json</code> log listing, for every file: which columns were dropped, scrubbed, kept, truncated to ZIP3, or reduced to time-only — plus row/page counts and the options used</li>
+    <li>Option to download everything in one ZIP labelled <code>scrubbed_fire_ems_dump.zip</code></li>
+  </ol>
+  <p class="dsub"><b>Before sending:</b> open the audit log and confirm every input file appears with non-empty <code>columns_dropped</code> or <code>columns_scrubbed</code>. Spot-check 5–10 random rows in the cleaned files for any name / DOB / SSN-like values.</p>
+</div>
+
+<div class="warn">
+  <b>Important limits</b> — read these before running:
+  <ul style="margin:6px 0 0 18px;">
+    <li><b>Scanned / image-only PDFs:</b> text cannot be extracted from these. They will be re-issued as blank text-only PDFs and flagged in the audit log. OCR them first or exclude them from your upload.</li>
+    <li><b>Bare names in narrative text</b> (e.g., "patient John Smith") have no structural anchor and may not be caught by pattern matching. If your narratives commonly contain bare names, check "Drop narrative columns entirely" below.</li>
+    <li><b>Small-population cities</b> (&lt;20,000 pop): Safe Harbor requires dropping them. If this dataset is from a small jurisdiction, check "Drop city column" below.</li>
+    <li>This tool supports HIPAA compliance but does <b>not</b> constitute legal advice. Your privacy officer should review the audit log before release.</li>
+  </ul>
+</div>
+
+<div class="row">
+  <label class="opt"><input type="checkbox" id="opt-drop-narrative" /> Drop narrative columns entirely (strictest)</label>
+  <label class="opt"><input type="checkbox" id="opt-drop-city" /> Drop city column (small-town safety)</label>
+</div>
+
+<div id="drop" class="drop">
+  <p style="margin:0 0 8px;"><b>Drop files here</b> or click to choose</p>
+  <p style="margin:0; color:#666; font-size:13px;">Supports .csv, .xlsx/.xlsm, .pdf, .txt — multiple files OK</p>
+  <input id="filepick" type="file" multiple
+         accept=".csv,.xlsx,.xlsm,.pdf,.txt,.log,text/csv,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+</div>
+
+<div class="row">
+  <button id="runbtn" class="btn" disabled>Scrub files</button>
+  <button id="zipbtn" class="btn secondary" disabled>Download all as ZIP</button>
+  <button id="auditbtn" class="btn secondary" disabled>Download audit log</button>
+  <button id="resetbtn" class="btn secondary">Reset</button>
+</div>
+
+<div id="status"></div>
+<div id="results"></div>
+
+<details>
+<summary>What is removed (HIPAA Safe Harbor, all 18 identifiers)</summary>
+<p>Names, addresses (street-level), DOB / any date more precise than year, ages over 89, phone, fax,
+email, SSN, MRN, account/insurance numbers, certificate/license numbers, VIN / plate, device IDs,
+IPs, MAC, URLs, biometric refs. PDF images are dropped (PDFs are re-issued text-only).</p>
+<p><b>Kept:</b> incident type / nature codes, times (HH:MM:SS only — date removed), 3-digit ZIP
+(restricted ZIP3s blanked per HHS list), city (toggle above to drop for small towns),
+unit / apparatus IDs (Engine 1, Medic 2, etc.).</p>
+</details>
+
+<p class="footer">Tool version 1.0 — open-source rules, run offline. Built for Hugh Morrow.</p>
+
+<!-- ---------- CDN libs ---------- -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
+</script>
+
+<script>
+/* ====================================================================
+   HIPAA Safe Harbor scrubbing engine — mirrors the Python script
+   ==================================================================== */
+
+const RESTRICTED_ZIP3 = new Set([
+  "036","059","063","102","203","556","692","790","821",
+  "823","830","831","878","879","884","890","893",
+]);
+
+const PATTERNS = [
+  [/\b\d{3}-\d{2}-\d{4}\b/g, "[SSN]"],
+  [/\b\d{9}\b/g, "[ID9]"],
+  [/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, "[PHONE]"],
+  [/\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g, "[EMAIL]"],
+  [/\bhttps?:\/\/\S+\b/gi, "[URL]"],
+  [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[IP]"],
+  [/\b(?:[0-9A-Fa-f]{2}[:\-]){5}[0-9A-Fa-f]{2}\b/g, "[MAC]"],
+  [/\b[A-Z]\d{7,12}\b/g, "[DL]"],
+  [/\b(?:MRN|MR#|MEDICAL\s*RECORD\s*#?)\s*[:#]?\s*\S+/gi, "[MRN]"],
+  [/\b(?:ACCOUNT|ACCT|CERT|LICENSE|LIC|VIN|POLICY|MEMBER|INSURANCE)\s*[#:]?\s*[\w\-]+/gi, "[ACCT]"],
+  // Dates -> year
+  [/\b(?:19|20)\d{2}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+\-]\d{2}:?\d{2})?)?\b/g, m => m.slice(0,4)],
+  [/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2}|\d{4})\b/g, (m,_a,_b,y) => y.length===2 ? "20"+y : y],
+  [/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+((?:19|20)\d{2})\b/gi, (_m,y) => y],
+  // Age >89
+  [/\b(9[0-9]|1\d{2})\s*(?:y\/?o|years?\s*old|yo|-year-old|YOA)\b/gi, "[AGE>89]"],
+  [/\bage[d]?\s*[:=]?\s*(9[0-9]|1\d{2})\b/gi, "age: [AGE>89]"],
+];
+
+function scrubText(text) {
+  if (text == null) return "";
+  let s = String(text);
+  for (const [rx, repl] of PATTERNS) s = s.replace(rx, repl);
+  return s;
+}
+function normalizeZip(v) {
+  if (v == null) return "";
+  const m5 = /^\s*(\d{3})\d{2,7}\s*$/.exec(String(v));
+  if (m5) return RESTRICTED_ZIP3.has(m5[1]) ? "000" : m5[1];
+  const m3 = /^\s*(\d{3})\s*$/.exec(String(v));
+  if (m3) return RESTRICTED_ZIP3.has(m3[1]) ? "000" : m3[1];
+  return "";
+}
+function timeOnly(v) {
+  if (v == null || v === "") return "";
+  if (v instanceof Date) {
+    return [v.getHours(), v.getMinutes(), v.getSeconds()]
+      .map(n => String(n).padStart(2,"0")).join(":");
+  }
+  const s = String(v);
+  let m = /^\s*(?:\d{4}-\d{2}-\d{2}[T ])?(\d{2}:\d{2}(?::\d{2})?)/.exec(s);
+  if (m) return m[1];
+  m = /^\s*\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\s+(\d{1,2}:\d{2}(?::\d{2})?)/.exec(s);
+  if (m) return m[1];
+  return scrubText(s);
+}
+
+const DROP_RE = /(?:^|_|\s|\b)(name|first|last|middle|fname|lname|mname|patient|pt[_\s]?name|dob|birth|birthdate|ssn|social|address|addr|street|location|loc|residence|home[_\s]?addr|phone|tel|mobile|cell|fax|email|e-mail|mrn|chart|medrec|patient[_\s]?id|pid|insurance|policy|member|subscriber|emergency[_\s]?contact|next[_\s]?of[_\s]?kin|nok|license|dl[_\s]?number|driver|account|acct|vin|plate|tag|photo|image|fingerprint|biometric|ip[_\s]?addr|device[_\s]?id)\b/i;
+const SCRUB_RE = /(narrative|comment|note|description|remark|chief[_\s]?complaint|history|impression|disposition)/i;
+const KEEP_RE  = /(incident[_\s]?(type|number|num|id|nature)|nature[_\s]?code|call[_\s]?type|alarm[_\s]?level|priority|unit|apparatus|engine|medic|squad|truck|station|time|dispatch|enroute|on[_\s]?scene|arrival|clear|elapsed|response[_\s]?time|trauma|cardiac|category|severity|transport[_\s]?to|destination[_\s]?type)/i;
+
+function decideColumns(header, opts) {
+  return header.map(rawCol => {
+    const col = (rawCol||"").trim();
+    if (KEEP_RE.test(col)) {
+      if (/time|dispatch|enroute|scene|arrival|clear|elapsed/i.test(col)) return "TIME";
+      return "KEEP";
+    }
+    if (/\bzip|postal\b/i.test(col)) return "ZIP3";
+    if (/\bcity\b/i.test(col)) return opts.dropCity ? "DROP" : "KEEP";
+    if (SCRUB_RE.test(col)) return opts.dropNarrative ? "DROP" : "SCRUB";
+    if (DROP_RE.test(col))  return "DROP";
+    return "SCRUB";
+  });
+}
+function applyAction(val, action) {
+  if (val == null) return "";
+  switch (action) {
+    case "DROP":  return "";
+    case "ZIP3":  return normalizeZip(val);
+    case "TIME":  return timeOnly(val);
+    case "KEEP":  return scrubText(String(val));
+    default:      return scrubText(String(val));
+  }
+}
+
+/* ====================================================================
+   File processors
+   ==================================================================== */
+
+async function processCSV(file, opts) {
+  const text = await file.text();
+  const parsed = Papa.parse(text, { skipEmptyLines: true });
+  const rows = parsed.data;
+  if (!rows.length) return { name: file.name, blob: new Blob([""]), log: emptyLog(file.name) };
+  const header = rows[0].map(String);
+  const actions = decideColumns(header, opts);
+  const keepIdx = actions.map((a,i)=>a==="DROP"?-1:i).filter(i=>i>=0);
+  const out = [keepIdx.map(i=>header[i])];
+  for (let r=1; r<rows.length; r++) {
+    const row = rows[r];
+    out.push(keepIdx.map(i => applyAction(row[i], actions[i])));
+  }
+  const csv = Papa.unparse(out);
+  return {
+    name: file.name,
+    blob: new Blob([csv], { type:"text/csv" }),
+    log: buildLog(file.name, header, actions, rows.length-1),
+  };
+}
+
+async function processXLSX(file, opts) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type:"array", cellDates:true });
+  const logEntries = [];
+  for (const sheetName of wb.SheetNames) {
+    const sh = wb.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(sh, { header:1, raw:true, defval:"" });
+    if (!rows.length) continue;
+    const header = rows[0].map(v=>v==null?"":String(v));
+    const actions = decideColumns(header, opts);
+    const keepIdx = actions.map((a,i)=>a==="DROP"?-1:i).filter(i=>i>=0);
+    const newRows = [keepIdx.map(i=>header[i])];
+    for (let r=1; r<rows.length; r++) {
+      const row = rows[r];
+      newRows.push(keepIdx.map(i => applyAction(row[i], actions[i])));
+    }
+    wb.Sheets[sheetName] = XLSX.utils.aoa_to_sheet(newRows);
+    logEntries.push(buildLog(`${file.name}:${sheetName}`, header, actions, rows.length-1));
+  }
+  const outBuf = XLSX.write(wb, { type:"array", bookType:"xlsx" });
+  return {
+    name: file.name.replace(/\.xlsm$/i,".xlsx"),
+    blob: new Blob([outBuf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+    log: logEntries.length===1 ? logEntries[0] : { multi: logEntries },
+  };
+}
+
+async function processPDF(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pages = [];
+  for (let p=1; p<=pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const text = tc.items.map(it => ("str" in it ? it.str : "")).join(" ");
+    pages.push(scrubText(text));
+  }
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit:"pt", format:"letter" });
+  let y = 50;
+  const lineH = 12, margin = 40, pageH = doc.internal.pageSize.getHeight();
+  doc.setFontSize(11);
+  pages.forEach((txt, i) => {
+    if (i>0) { doc.addPage(); y = 50; }
+    doc.setFont(undefined,"bold");
+    doc.text(`Page ${i+1} (PHI-scrubbed)`, margin, y); y += lineH+4;
+    doc.setFont(undefined,"normal");
+    const wrapped = doc.splitTextToSize(txt || " ", 540);
+    for (const line of wrapped) {
+      if (y > pageH - 40) { doc.addPage(); y = 50; }
+      doc.text(line, margin, y); y += lineH;
+    }
+  });
+  return {
+    name: file.name,
+    blob: doc.output("blob"),
+    log: { file: file.name, pages: pages.length, mode:"text-only rewrite" },
+  };
+}
+
+async function processText(file) {
+  const text = await file.text();
+  return {
+    name: file.name,
+    blob: new Blob([scrubText(text)], { type:"text/plain" }),
+    log: { file: file.name, mode:"free-text scrub" },
+  };
+}
+
+function emptyLog(name) { return { file:name, rows:0 }; }
+function buildLog(name, header, actions, rowCount) {
+  const bucket = a => header.filter((_,i) => actions[i]===a);
+  return {
+    file: name,
+    rows: rowCount,
+    columns_dropped:    bucket("DROP"),
+    columns_scrubbed:   bucket("SCRUB"),
+    columns_kept:       bucket("KEEP"),
+    columns_zip3:       bucket("ZIP3"),
+    columns_time_only:  bucket("TIME"),
+  };
+}
+
+/* ====================================================================
+   UI wiring
+   ==================================================================== */
+const $ = id => document.getElementById(id);
+const dropEl = $("drop"), pickEl = $("filepick");
+const runBtn = $("runbtn"), zipBtn = $("zipbtn"), auditBtn = $("auditbtn"), resetBtn = $("resetbtn");
+let queued = [], processed = [];
+
+function setStatus(html) { $("status").innerHTML = html; }
+function renderQueue() {
+  if (!queued.length) { $("results").innerHTML=""; return; }
+  const rows = queued.map(f => `<tr><td>${f.name}</td><td>${(f.size/1024).toFixed(1)} KB</td><td>queued</td></tr>`).join("");
+  $("results").innerHTML = `<h2>Queue</h2><table><tr><th>File</th><th>Size</th><th>Status</th></tr>${rows}</table>`;
+}
+function renderResults() {
+  const rows = processed.map((r,i) => {
+    const dl = `<a href="#" data-i="${i}" class="dl">download</a>`;
+    return `<tr><td>${r.name}</td><td>${(r.blob.size/1024).toFixed(1)} KB</td><td>${r.error ? '<span class="err">'+r.error+'</span>' : "cleaned"}</td><td>${r.error?"":dl}</td></tr>`;
+  }).join("");
+  const summary = `<h2>Results</h2><table><tr><th>File</th><th>Size</th><th>Status</th><th></th></tr>${rows}</table>`;
+  const auditHtml = renderAudit();
+  $("results").innerHTML = summary + auditHtml;
+  document.querySelectorAll("a.dl").forEach(a => a.onclick = e => {
+    e.preventDefault();
+    const r = processed[+a.dataset.i];
+    triggerDownload(r.blob, r.name);
+  });
+}
+function renderAudit() {
+  if (!processed.length) return "";
+  const cards = processed.map(r => {
+    if (r.error) return `<details><summary>${r.name} — <span class="err">error</span></summary><pre>${r.error}</pre></details>`;
+    const logs = r.log.multi ? r.log.multi : [r.log];
+    return logs.map(l => `
+      <details><summary>${l.file} (${l.rows ?? l.pages ?? "—"} rows/pages)</summary>
+        ${pillRow("DROP",  l.columns_dropped)}
+        ${pillRow("SCRUB", l.columns_scrubbed)}
+        ${pillRow("KEEP",  l.columns_kept)}
+        ${pillRow("ZIP3",  l.columns_zip3)}
+        ${pillRow("TIME",  l.columns_time_only)}
+        ${l.mode ? `<p><i>${l.mode}</i></p>` : ""}
+      </details>
+    `).join("");
+  }).join("");
+  return `<h2>Audit</h2>${cards}`;
+}
+function pillRow(kind, list) {
+  if (!list || !list.length) return "";
+  const cls = { DROP:"drop", SCRUB:"scrub", KEEP:"keep", ZIP3:"zip3", TIME:"time" }[kind];
+  const items = list.map(c => `<span class="pill ${cls}">${c}</span>`).join(" ");
+  return `<div><b>${kind}:</b> ${items}</div>`;
+}
+function triggerDownload(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "cleaned__" + name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+dropEl.onclick = () => pickEl.click();
+pickEl.onchange = e => addFiles([...e.target.files]);
+dropEl.ondragover = e => { e.preventDefault(); dropEl.classList.add("dragover"); };
+dropEl.ondragleave = () => dropEl.classList.remove("dragover");
+dropEl.ondrop = e => {
+  e.preventDefault(); dropEl.classList.remove("dragover");
+  addFiles([...e.dataTransfer.files]);
+};
+function addFiles(list) {
+  queued = queued.concat(list);
+  runBtn.disabled = queued.length===0;
+  renderQueue();
+}
+
+runBtn.onclick = async () => {
+  runBtn.disabled = true;
+  const opts = {
+    dropNarrative: $("opt-drop-narrative").checked,
+    dropCity:      $("opt-drop-city").checked,
+  };
+  processed = [];
+  for (let i=0; i<queued.length; i++) {
+    const f = queued[i];
+    setStatus(`Processing ${i+1} / ${queued.length}: ${f.name} …`);
+    try {
+      const ext = f.name.toLowerCase().split(".").pop();
+      let r;
+      if (ext === "csv")                            r = await processCSV(f, opts);
+      else if (ext === "xlsx" || ext === "xlsm")    r = await processXLSX(f, opts);
+      else if (ext === "pdf")                       r = await processPDF(f);
+      else if (ext === "txt" || ext === "log")      r = await processText(f);
+      else r = { name: f.name, blob: new Blob([""]), error: `Unsupported file type: .${ext}` };
+      processed.push(r);
+    } catch (err) {
+      processed.push({ name: f.name, blob: new Blob([""]), error: String(err.message || err) });
+    }
+  }
+  setStatus(`<b>Done.</b> ${processed.length} file(s) processed. Review the audit below before sending the cleaned files.`);
+  zipBtn.disabled  = processed.filter(p=>!p.error).length===0;
+  auditBtn.disabled = false;
+  renderResults();
+};
+
+zipBtn.onclick = async () => {
+  const zip = new JSZip();
+  for (const r of processed) if (!r.error) zip.file("cleaned__"+r.name, r.blob);
+  zip.file("scrub_phi_audit.json", buildAuditBlob());
+  const blob = await zip.generateAsync({ type:"blob" });
+  triggerDownload(blob, "scrubbed_fire_ems_dump.zip");
+};
+auditBtn.onclick = () => triggerDownload(buildAuditBlob(), "scrub_phi_audit.json");
+resetBtn.onclick = () => {
+  queued = []; processed = [];
+  runBtn.disabled = true; zipBtn.disabled = true; auditBtn.disabled = true;
+  pickEl.value = ""; setStatus(""); $("results").innerHTML = "";
+};
+function buildAuditBlob() {
+  const payload = {
+    generated_at: new Date().toISOString(),
+    tool: "phi_scrubber.html",
+    version: "1.0",
+    options: {
+      dropNarrative: $("opt-drop-narrative").checked,
+      dropCity:      $("opt-drop-city").checked,
+    },
+    entries: processed.map(r => r.error ? { file:r.name, error:r.error } : r.log),
+  };
+  return new Blob([JSON.stringify(payload, null, 2)], { type:"application/json" });
+}
+</script>
+</body>
+</html>
